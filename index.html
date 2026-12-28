@@ -205,4 +205,83 @@
       document.getElementById('score').textContent = score;
       document.getElementById('level').textContent = level;
 
-      gameRunning =
+      gameRunning = true;
+      scheduleSpawn();
+      loop();
+    }
+
+    function updateBasketFromPose() {
+      if (!pose) return;
+      const lh = pose.keypoints.find(k => k.name === 'left_hip');
+      const rh = pose.keypoints.find(k => k.name === 'right_hip');
+      if (!lh || !rh || lh.score < MIN_KEYPOINT_SCORE || rh.score < MIN_KEYPOINT_SCORE) return;
+
+      const frameWidth = webcam.videoWidth || 640;
+      const hipX = (lh.x + rh.x) / 2;
+      if (centerHipX === null) centerHipX = hipX;
+
+      // Naka-mirror ang galaw para natural sa harap ng TV
+      const deltaX = (centerHipX - hipX) / frameWidth;
+      const targetX = canvas.width / 2 + deltaX * canvas.width * SENSITIVITY - basket.w / 2;
+      const clampedX = Math.max(0, Math.min(canvas.width - basket.w, targetX));
+
+      smoothBasketX += (clampedX - smoothBasketX) * SMOOTHING;
+      basket.x = smoothBasketX;
+    }
+
+    async function loop() {
+      if (!gameRunning) return;
+
+      if (webcam.readyState === 4 && detector) {
+        const poses = await detector.estimatePoses(webcam);
+        if (poses[0]) pose = poses[0];
+        updateBasketFromPose();
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Basket
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(basket.x, basket.y, basket.w, basket.h);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BASKET', basket.x + basket.w / 2, basket.y + 26);
+
+      // Falling chichirya
+      const fallSpeed = 1.25 + (level - 1) * 0.25;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += fallSpeed;
+
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(it.name, it.x, it.y + 3);
+
+        const caught =
+          it.y + it.r >= basket.y &&
+          it.y - it.r <= basket.y + basket.h &&
+          it.x >= basket.x - 8 &&
+          it.x <= basket.x + basket.w + 8;
+
+        if (caught) {
+          score += it.points;
+          level = Math.floor(score / 60) + 1;
+          document.getElementById('score').textContent = score;
+          document.getElementById('level').textContent = level;
+          items.splice(i, 1);
+        } else if (it.y - it.r > canvas.height) {
+          items.splice(i, 1);
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
