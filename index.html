@@ -36,7 +36,7 @@
       height: 100%;
       object-fit: cover;
       z-index: 0;
-      display: none; /* Magiging block kapag nag-load ang MP4 */
+      display: none;
     }
 
     /* Fallback: "Hawak ko ang beat" animated background */
@@ -66,7 +66,7 @@
       letter-spacing: 0.14em;
       text-transform: uppercase;
       font-weight: 800;
-      color: rgba(254, 240, 138, 0.55);
+      color: rgba(254, 240, 138, 0.65);
     }
     @keyframes beatPulse {
       0%, 100% { transform: scale(0.92); opacity: 0.45; }
@@ -89,8 +89,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      font-size: 1rem;
+      gap: 6px;
+      font-size: 0.95rem;
       font-weight: bold;
       z-index: 2;
     }
@@ -101,25 +101,35 @@
       padding: 6px 10px;
       border-radius: 8px;
     }
-    #recenter-btn {
-      padding: 6px 10px;
-      font-size: 0.85rem;
+    .hud-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .hud-btn {
+      padding: 6px 9px;
+      font-size: 0.8rem;
       font-weight: bold;
-      background: #0284c7;
       color: #fff;
       border: none;
       border-radius: 6px;
       cursor: pointer;
     }
+    #recenter-btn { background: #0284c7; }
+    #music-btn { background: #16a34a; }
+    #music-btn.muted { background: #475569; }
 
-    /* Hidden webcam (still feeds MoveNet) */
+    /* Visible live webcam preview (undo of hiding) */
     #webcam {
       position: absolute;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      pointer-events: none;
+      bottom: 10px;
+      right: 10px;
+      width: 104px;
+      height: 78px;
+      border: 2px solid #38bdf8;
+      border-radius: 6px;
       transform: scaleX(-1);
+      object-fit: cover;
+      z-index: 2;
     }
 
     #start {
@@ -150,8 +160,8 @@
 <body>
 
   <div id="game-container">
-    <!-- Palitan ang src ng MP4 mo sa GitHub (hal. ./hawak-ko-ang-beat.mp4) -->
     <video id="bg-video" autoplay loop muted playsinline preload="auto"></video>
+    <audio id="bg-music" loop preload="auto"></audio>
 
     <div id="beat-bg">
       <div class="beat-ring"></div>
@@ -163,7 +173,10 @@
         <div>SCORE: <span id="score">0</span></div>
         <div>LVL: <span id="level">1</span></div>
       </div>
-      <button id="recenter-btn" type="button" onclick="recenterHip()">RECENTER</button>
+      <div class="hud-actions">
+        <button id="music-btn" class="hud-btn" type="button" onclick="toggleMusic()">MUSIC: ON</button>
+        <button id="recenter-btn" class="hud-btn" type="button" onclick="recenterHip()">RECENTER</button>
+      </div>
     </div>
 
     <canvas id="canvas" width="400" height="600"></canvas>
@@ -181,11 +194,20 @@
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
   <script>
-    // I-set sa "" para gamitin ang "Hawak ko ang beat" fallback, o ilagay ang path/URL ng MP4 sa GitHub
+    // Optional overrides mula sa GitHub repo
     const GITHUB_MP4_OVERRIDE = './hawak-ko-ang-beat.mp4';
+    const GITHUB_MUSIC_OVERRIDE = './hawak-ko-ang-beat.mp3';
 
     const bgVideo = document.getElementById('bg-video');
+    const bgMusic = document.getElementById('bg-music');
     const beatBg = document.getElementById('beat-bg');
+    const musicBtn = document.getElementById('music-btn');
+
+    let musicEnabled = true;
+    let useAudioFile = false;
+    let audioCtx = null;
+    let beatInterval = null;
+    let beatStep = 0;
 
     function initBackgroundOverride() {
       if (!GITHUB_MP4_OVERRIDE) {
@@ -204,7 +226,77 @@
         beatBg.style.display = 'flex';
       };
     }
+
+    function initMusic() {
+      if (!GITHUB_MUSIC_OVERRIDE) {
+        useAudioFile = false;
+        return;
+      }
+      bgMusic.src = GITHUB_MUSIC_OVERRIDE;
+      bgMusic.volume = 0.45;
+      bgMusic.oncanplay = () => {
+        useAudioFile = true;
+      };
+      bgMusic.onerror = () => {
+        useAudioFile = false;
+      };
+    }
+
+    function playSynthStep() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const notes = [130.81, 130.81, 196.0, 174.61];
+      osc.type = beatStep % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(notes[beatStep % notes.length], now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.06, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+      beatStep++;
+    }
+
+    function startMusic() {
+      if (!musicEnabled) return;
+      if (useAudioFile) {
+        bgMusic.play().catch(() => {});
+        return;
+      }
+      clearInterval(beatInterval);
+      playSynthStep();
+      beatInterval = setInterval(playSynthStep, 450);
+    }
+
+    function stopMusic() {
+      bgMusic.pause();
+      clearInterval(beatInterval);
+      beatInterval = null;
+    }
+
+    function toggleMusic() {
+      musicEnabled = !musicEnabled;
+      musicBtn.textContent = musicEnabled ? 'MUSIC: ON' : 'MUSIC: OFF';
+      musicBtn.classList.toggle('muted', !musicEnabled);
+      if (musicEnabled) startMusic();
+      else stopMusic();
+    }
+
     initBackgroundOverride();
+    initMusic();
 
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
@@ -249,4 +341,4 @@
       clearTimeout(spawnTimer);
       if (!gameRunning) return;
       const delay = Math.max(850, 1900 - (level - 1) * 140);
-      spawnTimer
+      spawnTimer = setTimeout(() => {
