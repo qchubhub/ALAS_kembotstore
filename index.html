@@ -23,9 +23,9 @@
     <canvas id="canvas" width="400" height="600"></canvas>
     <video id="webcam" autoplay playsinline muted></video>
     <div id="start">
-      <h1>Apinoy Chichirya Catcher</h1>
+      <h1>ALAS Chichirya Catcher</h1>
       <p>Kembot para saluhin ang premyo!</p>
-      <button onclick="startGame()">START</button>
+      <button onclick="startGame()">Kembot na!!!</button>
     </div>
   </div>
 
@@ -67,8 +67,8 @@
       }
 
       if (pose) {
-        const rh = pose.keypoints.find(k => k.name === 'left_hip'), lh = pose.keypoints.find(k => k.name === 'right_hip');
-        if (lh && rh) basket.x = Math.max(0, Math.min(320, ((lh.x + rh.x) / 2 / 640) * 400 - basket.w / 2));
+        const lh = pose.keypoints.find(k => k.name === 'left_hip'), rh = pose.keypoints.find(k => k.name === 'right_hip');
+        if (lh && rh) basket.x = Math.max(0, Math.min(320, ((lh.x + rh.x) / 2 / 640) * (- 400) + basket.w / 2));
       }
 
       ctx.clearRect(0, 0, 400, 600);
