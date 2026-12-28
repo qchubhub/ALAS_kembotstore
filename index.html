@@ -67,7 +67,7 @@
       }
 
       if (pose) {
-        const lh = pose.keypoints.find(k => k.name === 'left_hip'), rh = pose.keypoints.find(k => k.name === 'right_hip');
+        const rh = pose.keypoints.find(k => k.name === 'left_hip'), lh = pose.keypoints.find(k => k.name === 'right_hip');
         if (lh && rh) basket.x = Math.max(0, Math.min(320, ((lh.x + rh.x) / 2 / 640) * 400 - basket.w / 2));
       }
 
