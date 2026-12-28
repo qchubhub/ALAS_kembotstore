@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Pinoy Chichirya Catcher</title>
+  <style>
+    body { margin: 0; background: #0f172a; color: #fff; font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+    #game-container { position: relative; width: 400px; height: 600px; border: 4px solid #f59e0b; border-radius: 12px; overflow: hidden; background: #1e293b; }
+    canvas { width: 100%; height: 100%; display: block; }
+    #hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; font-size: 1.2rem; font-weight: bold; pointer-events: none; }
+    video { position: absolute; bottom: 10px; right: 10px; width: 100px; height: 75px; border: 2px solid #38bdf8; border-radius: 6px; transform: scaleX(-1); }
+    #start { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 15px; }
+    button { padding: 12px 24px; font-size: 1rem; font-weight: bold; background: #ea580c; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div id="game-container">
+    <div id="hud">
+      <div>SCORE: <span id="score">0</span></div>
+      <div>LEVEL: <span id="level">1</span></div>
+    </div>
+    <canvas id="canvas" width="400" height="600"></canvas>
+    <video id="webcam" autoplay playsinline muted></video>
+    <div id="start">
+      <h1>Pinoy Chichirya Catcher</h1>
+      <p>Kembot para saluhin ang premyo!</p>
+      <button onclick="startGame()">START</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+  <script>
+    const canvas = document.getElementById('canvas'), ctx = canvas.getContext('2d'), webcam = document.getElementById('webcam');
+    let detector, pose, score = 0, level = 1, gameRunning = false;
+    const basket = { x: 160, y: 520, w: 80, h: 40 };
+    const items = [], types = [
+      { name: 'Piattos', color: '#f59e0b', points: 10 },
+      { name: 'Nova', color: '#0ea5e9', points: 15 },
+      { name: 'Boy Bawang', color: '#10b981', points: 20 }
+    ];
+
+    async function startGame() {
+      document.getElementById('start').style.display = 'none';
+      webcam.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+      await new Promise(r => webcam.onloadedmetadata = r);
+      detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+      gameRunning = true;
+      loop();
+      spawn();
+    }
+
+    function spawn() {
+      setInterval(() => {
+        if (!gameRunning) return;
+        const t = types[Math.floor(Math.random() * types.length)];
+        items.push({ x: Math.random() * 360, y: -20, size: 30, ...t });
+      }, Math.max(300, 1000 - level * 100));
+    }
+
+    async function loop() {
+      if (!gameRunning) return;
+      if (webcam.readyState === 4) {
+        const poses = await detector.estimatePoses(webcam);
+        if (poses[0]) pose = poses[0];
+      }
+
+      if (pose) {
+        const lh = pose.keypoints.find(k => k.name === 'left_hip'), rh = pose.keypoints.find(k => k.name === 'right_hip');
+        if (lh && rh) basket.x = Math.max(0, Math.min(320, ((lh.x + rh.x) / 2 / 640) * 400 - basket.w / 2));
+      }
+
+      ctx.clearRect(0, 0, 400, 600);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(basket.x, basket.y, basket.w, basket.h);
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += 2 + level * 0.5;
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(it.x, it.y, 15, 0, Math.PI * 2); ctx.fill();
+
+        if (it.y + 15 > basket.y && it.x > basket.x && it.x < basket.x + basket.w) {
+          score += it.points; level = Math.floor(score / 50) + 1;
+          document.getElementById('score').textContent = score;
+          document.getElementById('level').textContent = level;
+          items.splice(i, 1);
+        } else if (it.y > 600) items.splice(i, 1);
+      }
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
