@@ -349,5 +349,177 @@
 
     const SENSITIVITY = 3.4;
     const SMOOTHING = 0.22;
-    const
-      
+    const MIN_KEYPOINT_SCORE = 0.3;
+
+    let detector = null;
+    let pose = null;
+    let score = 0;
+    let level = 1;
+    let lives = MAX_LIVES;
+    let gameRunning = false;
+    let spawnTimer = null;
+
+    const items = [];
+    const types = [
+      { name: 'Piattos', color: '#f59e0b', points: 10 },
+      { name: 'Nova', color: '#0ea5e9', points: 15 },
+      { name: 'Boy Bawang', color: '#10b981', points: 20 }
+    ];
+
+    function updateLivesDisplay() {
+      livesEl.textContent = '♥'.repeat(lives) + '♡'.repeat(Math.max(0, MAX_LIVES - lives));
+    }
+
+    function recenterHip() {
+      centerHipX = null;
+      if (pose) {
+        const lh = pose.keypoints.find(k => k.name === 'left_hip');
+        const rh = pose.keypoints.find(k => k.name === 'right_hip');
+        if (lh && rh && lh.score > MIN_KEYPOINT_SCORE && rh.score > MIN_KEYPOINT_SCORE) {
+          centerHipX = (lh.x + rh.x) / 2;
+        }
+      }
+      smoothBasketX = (canvas.width - basket.w) / 2;
+      basket.x = smoothBasketX;
+    }
+
+    function scheduleSpawn() {
+      clearTimeout(spawnTimer);
+      if (!gameRunning) return;
+      const delay = Math.max(850, 1900 - (level - 1) * 140);
+      spawnTimer = setTimeout(() => {
+        if (!gameRunning) return;
+        const t = types[Math.floor(Math.random() * types.length)];
+        items.push({
+          x: 24 + Math.random() * (canvas.width - 48),
+          y: -20,
+          r: 18,
+          ...t
+        });
+        scheduleSpawn();
+      }, delay);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      clearTimeout(spawnTimer);
+      stopMusic();
+      finalScoreEl.textContent = score;
+      gameOverOverlay.style.display = 'flex';
+    }
+
+    async function startGame() {
+      startOverlay.style.display = 'none';
+      gameOverOverlay.style.display = 'none';
+
+      if (GITHUB_MP4_OVERRIDE) bgVideo.play().catch(() => {});
+      startMusic();
+
+      if (!webcam.srcObject) {
+        webcam.srcObject = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: 'user' }
+        });
+        await new Promise(resolve => { webcam.onloadedmetadata = resolve; });
+      }
+
+      if (!detector) {
+        detector = await poseDetection.createDetector(
+          poseDetection.SupportedModels.MoveNet,
+          { modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING }
+        );
+      }
+
+      score = 0;
+      level = 1;
+      lives = MAX_LIVES;
+      items.length = 0;
+      centerHipX = null;
+      smoothBasketX = (canvas.width - basket.w) / 2;
+      basket.x = smoothBasketX;
+      document.getElementById('score').textContent = score;
+      document.getElementById('level').textContent = level;
+      updateLivesDisplay();
+
+      gameRunning = true;
+      scheduleSpawn();
+      loop();
+    }
+
+    function updateBasketFromPose() {
+      if (!pose) return;
+      const lh = pose.keypoints.find(k => k.name === 'left_hip');
+      const rh = pose.keypoints.find(k => k.name === 'right_hip');
+      if (!lh || !rh || lh.score < MIN_KEYPOINT_SCORE || rh.score < MIN_KEYPOINT_SCORE) return;
+
+      const frameWidth = webcam.videoWidth || 640;
+      const hipX = (lh.x + rh.x) / 2;
+      if (centerHipX === null) centerHipX = hipX;
+
+      const deltaX = (centerHipX - hipX) / frameWidth;
+      const targetX = canvas.width / 2 + deltaX * canvas.width * SENSITIVITY - basket.w / 2;
+      const clampedX = Math.max(0, Math.min(canvas.width - basket.w, targetX));
+
+      smoothBasketX += (clampedX - smoothBasketX) * SMOOTHING;
+      basket.x = smoothBasketX;
+    }
+
+    async function loop() {
+      if (!gameRunning) return;
+
+      if (webcam.readyState === 4 && detector) {
+        const poses = await detector.estimatePoses(webcam);
+        if (poses[0]) pose = poses[0];
+        updateBasketFromPose();
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(basket.x, basket.y, basket.w, basket.h);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BASKET', basket.x + basket.w / 2, basket.y + 26);
+
+      const fallSpeed = 1.25 + (level - 1) * 0.25;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += fallSpeed;
+
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(it.name, it.x, it.y + 3);
+
+        const caught =
+          it.y + it.r >= basket.y &&
+          it.y - it.r <= basket.y + basket.h &&
+          it.x >= basket.x - 8 &&
+          it.x <= basket.x + basket.w + 8;
+
+        if (caught) {
+          score += it.points;
+          level = Math.floor(score / 60) + 1;
+          document.getElementById('score').textContent = score;
+          document.getElementById('level').textContent = level;
+          items.splice(i, 1);
+        } else if (it.y - it.r > canvas.height) {
+          items.splice(i, 1);
+          lives -= 1;
+          updateLivesDisplay();
+          if (lives <= 0) {
+            endGame();
+            return;
+          }
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
